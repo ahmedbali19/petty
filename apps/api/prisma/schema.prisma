@@ -1,0 +1,490 @@
+// Pet'ty — Tunisia's Pet Sitting Marketplace
+// Prisma Schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── ENUMS ────────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  OWNER
+  SITTER
+  BOTH
+  ADMIN
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum ServiceType {
+  BOARDING
+  HOME_VISIT
+  DOG_WALKING
+  DAYCARE
+  OVERNIGHT
+}
+
+enum ServiceUnit {
+  NIGHT
+  VISIT
+  WALK
+  DAY
+}
+
+enum PetSpecies {
+  DOG
+  CAT
+  RABBIT
+  BIRD
+  OTHER
+}
+
+enum BookingStatus {
+  DRAFT
+  PENDING
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  DISPUTED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CARD
+  D17
+  FLOUCI
+  BANK_TRANSFER
+  CASH
+}
+
+enum PayoutStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  SYSTEM
+}
+
+enum DisputeStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  CLOSED
+}
+
+enum HomeType {
+  APARTMENT
+  HOUSE
+  VILLA
+}
+
+enum IdType {
+  NATIONAL_ID
+  PASSPORT
+}
+
+enum NotificationType {
+  BOOKING_REQUEST
+  BOOKING_CONFIRMED
+  BOOKING_DECLINED
+  BOOKING_CANCELLED
+  BOOKING_STARTED
+  BOOKING_COMPLETED
+  PAYMENT_RECEIVED
+  PAYOUT_SENT
+  NEW_MESSAGE
+  NEW_REVIEW
+  DISPUTE_OPENED
+  DISPUTE_RESOLVED
+  VERIFICATION_APPROVED
+  VERIFICATION_REJECTED
+}
+
+// ─── MODELS ───────────────────────────────────────────────────────────────────
+
+model User {
+  id          String   @id @default(uuid())
+  phone       String   @unique
+  email       String?  @unique
+  fullName    String
+  avatarUrl   String?
+  role        UserRole @default(OWNER)
+  isActive    Boolean  @default(true)
+  isVerified  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  sitterProfile       SitterProfile?
+  pets                Pet[]
+  bookingsAsOwner     Booking[]             @relation("BookingOwner")
+  sentMessages        Message[]
+  reviewsGiven        Review[]              @relation("ReviewerRelation")
+  reviewsReceived     Review[]              @relation("RevieweeRelation")
+  notifications       Notification[]
+  identityVerification IdentityVerification?
+  disputesRaised      Dispute[]             @relation("DisputeRaiser")
+  disputesResolved    Dispute[]             @relation("DisputeResolver")
+  cancelledBookings   Booking[]             @relation("BookingCanceller")
+  payments            Payment[]
+  referralsSent       Referral[]            @relation("ReferralSender")
+  referralsReceived   Referral[]            @relation("ReferralReceiver")
+  adminReviewed       IdentityVerification[] @relation("AdminReviewer")
+
+  @@index([phone])
+  @@index([email])
+  @@map("users")
+}
+
+model SitterProfile {
+  id                   String             @id @default(uuid())
+  userId               String             @unique
+  bioAr                String?            @db.Text
+  bioFr                String?            @db.Text
+  yearsExperience      Int                @default(0)
+  hasOwnPets           Boolean            @default(false)
+  homeType             HomeType?
+  hasEnclosedGarden    Boolean            @default(false)
+  maxPetsSimultaneous  Int                @default(1)
+  district             String
+  city                 String
+  latitude             Float?
+  longitude            Float?
+  verificationStatus   VerificationStatus @default(UNVERIFIED)
+  verificationNotes    String?
+  avgRating            Float?
+  totalReviews         Int                @default(0)
+  responseRate         Float?
+  responseTimeHours    Float?
+  instantBookEnabled   Boolean            @default(false)
+  isActive             Boolean            @default(true)
+  galleryUrls          String[]           @default([])
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  // Relations
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  services     SitterService[]
+  bookings     Booking[]
+  availability SitterAvailability[]
+
+  @@index([city])
+  @@index([verificationStatus])
+  @@index([isActive])
+  @@map("sitter_profiles")
+}
+
+model SitterService {
+  id                 String      @id @default(uuid())
+  sitterId           String
+  serviceType        ServiceType
+  pricePerUnit       Float
+  unit               ServiceUnit
+  additionalPetPrice Float       @default(0)
+  descriptionAr      String?
+  descriptionFr      String?
+  isActive           Boolean     @default(true)
+  createdAt          DateTime    @default(now())
+
+  // Relations
+  sitter   SitterProfile @relation(fields: [sitterId], references: [id], onDelete: Cascade)
+  bookings Booking[]
+
+  @@unique([sitterId, serviceType])
+  @@map("sitter_services")
+}
+
+model SitterAvailability {
+  id          String   @id @default(uuid())
+  sitterId    String
+  date        DateTime @db.Date
+  isAvailable Boolean  @default(true)
+
+  // Relations
+  sitter SitterProfile @relation(fields: [sitterId], references: [id], onDelete: Cascade)
+
+  @@unique([sitterId, date])
+  @@index([sitterId, date])
+  @@map("sitter_availability")
+}
+
+model Pet {
+  id              String     @id @default(uuid())
+  ownerId         String
+  name            String
+  species         PetSpecies
+  breed           String?
+  ageYears        Float?
+  weightKg        Float?
+  isVaccinated    Boolean    @default(false)
+  isNeutered      Boolean    @default(false)
+  medicalNotes    String?    @db.Text
+  feedingSchedule String?
+  behaviorNotes   String?
+  emergencyVet    String?
+  photos          String[]   @default([])
+  isActive        Boolean    @default(true)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  // Relations
+  owner    User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  bookings BookingPet[]
+
+  @@index([ownerId])
+  @@map("pets")
+}
+
+model Booking {
+  id            String        @id @default(uuid())
+  ownerId       String
+  sitterId      String
+  serviceId     String
+  status        BookingStatus @default(PENDING)
+  startDate     DateTime      @db.Date
+  endDate       DateTime      @db.Date
+  totalPrice    Float
+  platformFee   Float
+  sitterPayout  Float
+  ownerMessage  String?       @db.Text
+  cancelReason  String?
+  cancelledById String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  confirmedAt   DateTime?
+  startedAt     DateTime?
+  completedAt   DateTime?
+
+  // Relations
+  owner       User          @relation("BookingOwner", fields: [ownerId], references: [id])
+  sitter      SitterProfile @relation(fields: [sitterId], references: [id])
+  service     SitterService @relation(fields: [serviceId], references: [id])
+  cancelledBy User?         @relation("BookingCanceller", fields: [cancelledById], references: [id])
+  pets        BookingPet[]
+  messages    Message[]
+  payment     Payment?
+  payout      Payout?
+  review      Review?
+  dispute     Dispute?
+  photos      BookingPhoto[]
+
+  @@index([ownerId])
+  @@index([sitterId])
+  @@index([status])
+  @@index([startDate, endDate])
+  @@map("bookings")
+}
+
+model BookingPet {
+  bookingId String
+  petId     String
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  pet     Pet     @relation(fields: [petId], references: [id])
+
+  @@id([bookingId, petId])
+  @@map("booking_pets")
+}
+
+model BookingPhoto {
+  id        String   @id @default(uuid())
+  bookingId String
+  url       String
+  caption   String?
+  uploadedAt DateTime @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@map("booking_photos")
+}
+
+model Payment {
+  id         String        @id @default(uuid())
+  bookingId  String        @unique
+  payerId    String
+  amount     Float
+  currency   String        @default("TND")
+  method     PaymentMethod
+  status     PaymentStatus @default(PENDING)
+  gatewayRef String?
+  gateway    String?
+  createdAt  DateTime      @default(now())
+  capturedAt DateTime?
+
+  booking Booking @relation(fields: [bookingId], references: [id])
+  payer   User    @relation(fields: [payerId], references: [id])
+
+  @@index([bookingId])
+  @@index([status])
+  @@map("payments")
+}
+
+model Payout {
+  id          String       @id @default(uuid())
+  sitterId    String
+  bookingId   String       @unique
+  amount      Float
+  status      PayoutStatus @default(PENDING)
+  method      PaymentMethod @default(BANK_TRANSFER)
+  bankRef     String?
+  scheduledFor DateTime?
+  processedAt DateTime?
+  createdAt   DateTime     @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id])
+
+  @@index([sitterId])
+  @@index([status])
+  @@map("payouts")
+}
+
+model Message {
+  id          String      @id @default(uuid())
+  bookingId   String
+  senderId    String
+  content     String      @db.Text
+  messageType MessageType @default(TEXT)
+  isFlagged   Boolean     @default(false)
+  isRead      Boolean     @default(false)
+  createdAt   DateTime    @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  sender  User    @relation(fields: [senderId], references: [id])
+
+  @@index([bookingId, createdAt])
+  @@map("messages")
+}
+
+model Review {
+  id                   String   @id @default(uuid())
+  bookingId            String   @unique
+  reviewerId           String
+  revieweeId           String
+  reviewerRole         UserRole
+  overallRating        Float
+  communicationRating  Float?
+  reliabilityRating    Float?
+  careRating           Float?
+  valueRating          Float?
+  textReview           String?  @db.Text
+  isVisible            Boolean  @default(false)
+  isFlagged            Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  publishedAt          DateTime?
+
+  booking  Booking @relation(fields: [bookingId], references: [id])
+  reviewer User    @relation("ReviewerRelation", fields: [reviewerId], references: [id])
+  reviewee User    @relation("RevieweeRelation", fields: [revieweeId], references: [id])
+
+  @@index([revieweeId, isVisible])
+  @@map("reviews")
+}
+
+model Dispute {
+  id         String        @id @default(uuid())
+  bookingId  String        @unique
+  raisedById String
+  reason     String        @db.Text
+  evidence   String[]      @default([])
+  status     DisputeStatus @default(OPEN)
+  resolution String?       @db.Text
+  resolvedById String?
+  createdAt  DateTime      @default(now())
+  resolvedAt DateTime?
+
+  booking    Booking @relation(fields: [bookingId], references: [id])
+  raisedBy   User    @relation("DisputeRaiser", fields: [raisedById], references: [id])
+  resolvedBy User?   @relation("DisputeResolver", fields: [resolvedById], references: [id])
+
+  @@index([status])
+  @@map("disputes")
+}
+
+model IdentityVerification {
+  id               String             @id @default(uuid())
+  userId           String             @unique
+  idType           IdType             @default(NATIONAL_ID)
+  idFrontUrl       String?
+  idBackUrl        String?
+  selfieUrl        String?
+  status           VerificationStatus @default(PENDING)
+  reviewedById     String?
+  rejectionReason  String?
+  submittedAt      DateTime           @default(now())
+  reviewedAt       DateTime?
+
+  user       User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy User? @relation("AdminReviewer", fields: [reviewedById], references: [id])
+
+  @@map("identity_verifications")
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  type      NotificationType
+  title     String
+  body      String
+  data      Json?
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+model OtpCode {
+  id        String   @id @default(uuid())
+  phone     String
+  code      String
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([phone, expiresAt])
+  @@map("otp_codes")
+}
+
+model Referral {
+  id          String   @id @default(uuid())
+  senderId    String
+  receiverId  String   @unique
+  code        String   @unique
+  isCompleted Boolean  @default(false)
+  rewardSent  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  completedAt DateTime?
+
+  sender   User @relation("ReferralSender", fields: [senderId], references: [id])
+  receiver User @relation("ReferralReceiver", fields: [receiverId], references: [id])
+
+  @@map("referrals")
+}
